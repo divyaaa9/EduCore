@@ -119,6 +119,117 @@ class UploadMarksRequest(BaseModel):
     records: List[MarkRecord]
 
 
+# --- Response models (previously several routes returned raw dicts with no
+# response_model, which is why /redoc showed "null" instead of a real schema
+# for their 200 responses) ---
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+class ChangePasswordResponse(BaseModel):
+    message: str
+
+
+class MeResponse(BaseModel):
+    id: str
+    username: str
+    role: str
+
+
+class StudentDashboardResponse(BaseModel):
+    roll_number: str
+    full_name: str
+    current_year: int
+    current_semester: int
+    branch: str
+
+
+class StudentCourseResponse(BaseModel):
+    course_offering_id: str
+    course_code: str
+    title: str
+    description: Optional[str] = None
+    credits: int
+    teacher_name: Optional[str] = None
+    teacher_email: Optional[str] = None
+    term_year: int
+    term_name: str
+
+
+class AttendanceByCourse(BaseModel):
+    course_code: str
+    title: str
+    classes_present: int
+    classes_total: int
+    attendance_percentage: Optional[float] = None
+
+
+class AttendanceOverall(BaseModel):
+    total_present: int
+    total_classes: int
+    overall_percentage: Optional[float] = None
+
+
+class StudentAttendanceResponse(BaseModel):
+    by_course: List[AttendanceByCourse]
+    overall: Optional[AttendanceOverall] = None
+
+
+class StudentMarkResponse(BaseModel):
+    course_code: str
+    title: str
+    exam_name: str
+    marks_obtained: float
+    max_marks: float
+    percentage: Optional[float] = None
+    term_year: int
+    term_name: str
+
+
+class TeacherCourseResponse(BaseModel):
+    course_offering_id: str
+    course_code: str
+    title: str
+    section: str
+    course_semester: int
+    term_year: int
+    term_name: str
+    student_year: int
+    term_label: str
+
+
+class RosterEntry(BaseModel):
+    enrollment_id: str
+    student_id: str
+    roll_number: str
+    full_name: str
+
+
+class AttendanceTakenResponse(BaseModel):
+    message: str
+    class_date: str
+
+
+class MarksUploadedResponse(BaseModel):
+    message: str
+
+
+class PerformanceEntry(BaseModel):
+    roll_number: str
+    full_name: str
+    exam_name: str
+    marks_obtained: float
+    max_marks: float
+
+
+class AdminStudentListEntry(BaseModel):
+    roll_number: str
+    full_name: str
+    branch: str
+    current_semester: int
+
+
 def generate_temp_password(length: int = 12) -> str:
     """
     Letters + digits only (no symbols) — avoids the exact connection-string /
@@ -176,7 +287,7 @@ async def login(payload: LoginRequest):
     )
 
 
-@app.post("/auth/change-password")
+@app.post("/auth/change-password", response_model=ChangePasswordResponse)
 async def change_password(payload: ChangePasswordRequest, user: dict = Depends(get_current_user)):
     """
     Any logged-in user (student/teacher/admin) can call this. Required on
@@ -207,7 +318,7 @@ async def change_password(payload: ChangePasswordRequest, user: dict = Depends(g
     return {"message": "Password updated successfully"}
 
 
-@app.get("/auth/me")
+@app.get("/auth/me", response_model=MeResponse)
 async def me(user: dict = Depends(get_current_user)):
     """Handy for the frontend to confirm who's logged in / re-check role on refresh."""
     return user
@@ -220,7 +331,7 @@ async def me(user: dict = Depends(get_current_user)):
 # their own data, full stop.
 # ---------------------------------------------------------------------------
 
-@app.get("/student/dashboard")
+@app.get("/student/dashboard", response_model=StudentDashboardResponse)
 async def student_dashboard(user: dict = Depends(require_role("STUDENT"))):
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -238,7 +349,7 @@ async def student_dashboard(user: dict = Depends(require_role("STUDENT"))):
     return dict(profile)
 
 
-@app.get("/student/courses")
+@app.get("/student/courses", response_model=List[StudentCourseResponse])
 async def student_courses(user: dict = Depends(require_role("STUDENT"))):
     """Enrolled courses this student is taking, with the assigned teacher and description."""
     pool = await get_pool()
@@ -261,7 +372,7 @@ async def student_courses(user: dict = Depends(require_role("STUDENT"))):
     return [dict(r) for r in rows]
 
 
-@app.get("/student/attendance")
+@app.get("/student/attendance", response_model=StudentAttendanceResponse)
 async def student_attendance(user: dict = Depends(require_role("STUDENT"))):
     """
     Attendance percentage per enrolled course, computed live from raw
@@ -298,7 +409,7 @@ async def student_attendance(user: dict = Depends(require_role("STUDENT"))):
     }
 
 
-@app.get("/student/marks")
+@app.get("/student/marks", response_model=List[StudentMarkResponse])
 async def student_marks(user: dict = Depends(require_role("STUDENT"))):
     """Marks per course per exam type, via v_student_marks_summary. Split by current vs past terms."""
     pool = await get_pool()
@@ -319,7 +430,7 @@ async def student_marks(user: dict = Depends(require_role("STUDENT"))):
     return [dict(r) for r in rows]
 
 
-@app.get("/admin/students")
+@app.get("/admin/students", response_model=List[AdminStudentListEntry])
 async def list_students(user: dict = Depends(require_role("ADMIN"))):
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -467,7 +578,7 @@ async def create_teacher(payload: CreateTeacherRequest, admin: dict = Depends(re
 # pass in.
 # ---------------------------------------------------------------------------
 
-@app.get("/teacher/courses")
+@app.get("/teacher/courses", response_model=List[TeacherCourseResponse])
 async def teacher_courses(user: dict = Depends(require_role("TEACHER"))):
     """Offerings assigned to the logged-in teacher, this and past terms."""
     pool = await get_pool()
@@ -496,7 +607,7 @@ async def teacher_courses(user: dict = Depends(require_role("TEACHER"))):
     return result
 
 
-@app.get("/teacher/courses/{course_offering_id}/roster")
+@app.get("/teacher/courses/{course_offering_id}/roster", response_model=List[RosterEntry])
 async def course_roster(course_offering_id: str, user: dict = Depends(require_role("TEACHER"))):
     """Enrolled students for one of the teacher's own offerings."""
     pool = await get_pool()
@@ -522,7 +633,7 @@ async def course_roster(course_offering_id: str, user: dict = Depends(require_ro
     return [dict(r) for r in rows]
 
 
-@app.post("/teacher/attendance")
+@app.post("/teacher/attendance", response_model=AttendanceTakenResponse)
 async def take_attendance(payload: TakeAttendanceRequest, user: dict = Depends(require_role("TEACHER"))):
     """
     Take or update attendance for one class date. Upsert: re-submitting the
@@ -565,7 +676,7 @@ async def take_attendance(payload: TakeAttendanceRequest, user: dict = Depends(r
     return {"message": f"Attendance recorded for {written} student(s)", "class_date": str(payload.class_date)}
 
 
-@app.post("/teacher/marks")
+@app.post("/teacher/marks", response_model=MarksUploadedResponse)
 async def upload_marks(payload: UploadMarksRequest, user: dict = Depends(require_role("TEACHER"))):
     """
     Upload or update marks for one exam type across a class. Upsert on
@@ -623,7 +734,7 @@ async def upload_marks(payload: UploadMarksRequest, user: dict = Depends(require
     return {"message": f"Marks recorded for {written} student(s)"}
 
 
-@app.get("/teacher/courses/{course_offering_id}/performance")
+@app.get("/teacher/courses/{course_offering_id}/performance", response_model=List[PerformanceEntry])
 async def course_performance(course_offering_id: str, user: dict = Depends(require_role("TEACHER"))):
     """Marks summary across all students in one of the teacher's offerings."""
     pool = await get_pool()
