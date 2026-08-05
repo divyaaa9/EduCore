@@ -230,6 +230,12 @@ class AdminStudentListEntry(BaseModel):
     current_semester: int
 
 
+class ExamTypeEntry(BaseModel):
+    id: str
+    name: str
+    default_max_marks: float
+
+
 def generate_temp_password(length: int = 12) -> str:
     """
     Letters + digits only (no symbols) — avoids the exact connection-string /
@@ -577,6 +583,17 @@ async def create_teacher(payload: CreateTeacherRequest, admin: dict = Depends(re
 # offerings, never another teacher's, regardless of what offering_id they
 # pass in.
 # ---------------------------------------------------------------------------
+
+@app.get("/teacher/exam-types", response_model=List[ExamTypeEntry])
+async def list_exam_types(user: dict = Depends(require_role("TEACHER"))):
+    """Lookup list for the marks-upload form's exam-type dropdown."""
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "select id, name, default_max_marks from exam_types order by name"
+        )
+    return [dict(r) for r in rows]
+
 
 @app.get("/teacher/courses", response_model=List[TeacherCourseResponse])
 async def teacher_courses(user: dict = Depends(require_role("TEACHER"))):
