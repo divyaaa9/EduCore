@@ -362,7 +362,7 @@ async def student_courses(user: dict = Depends(require_role("STUDENT"))):
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
-            select co.id as course_offering_id, c.course_code, c.title, c.description,
+            select co.id::text as course_offering_id, c.course_code, c.title, c.description,
                    c.credits, t.full_name as teacher_name, t.email as teacher_email,
                    at.year as term_year, at.term as term_name
             from enrollments e
@@ -590,7 +590,7 @@ async def list_exam_types(user: dict = Depends(require_role("TEACHER"))):
     pool = await get_pool()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "select id, name, default_max_marks from exam_types order by name"
+            "select id::text as id, name, default_max_marks from exam_types order by name"
         )
     return [dict(r) for r in rows]
 
@@ -602,7 +602,7 @@ async def teacher_courses(user: dict = Depends(require_role("TEACHER"))):
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
-            select co.id as course_offering_id, c.course_code, c.title,
+            select co.id::text as course_offering_id, c.course_code, c.title,
                    co.section, c.semester as course_semester,
                    t.year as term_year, t.term as term_name
             from course_offerings co
@@ -638,7 +638,7 @@ async def course_roster(course_offering_id: str, user: dict = Depends(require_ro
 
         rows = await conn.fetch(
             """
-            select e.id as enrollment_id, s.user_id as student_id,
+            select e.id::text as enrollment_id, s.user_id::text as student_id,
                    s.roll_number, s.full_name
             from enrollments e
             join students s on s.user_id = e.student_id
