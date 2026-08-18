@@ -35,6 +35,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "https://edu-core-frontend-theta.vercel.app",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -234,6 +235,12 @@ class ExamTypeEntry(BaseModel):
     id: str
     name: str
     default_max_marks: float
+
+
+class BranchEntry(BaseModel):
+    id: str
+    code: str
+    name: str
 
 
 def generate_temp_password(length: int = 12) -> str:
@@ -447,6 +454,17 @@ async def list_students(user: dict = Depends(require_role("ADMIN"))):
             join branches b on b.id = s.branch_id
             order by s.roll_number
             """
+        )
+    return [dict(r) for r in rows]
+
+
+@app.get("/admin/branches", response_model=List[BranchEntry])
+async def list_branches(admin: dict = Depends(require_role("ADMIN"))):
+    """Lookup list for the create-student/create-teacher forms' branch dropdown."""
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "select id::text as id, code, name from branches order by name"
         )
     return [dict(r) for r in rows]
 
