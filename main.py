@@ -225,6 +225,7 @@ class PerformanceEntry(BaseModel):
 
 
 class AdminStudentListEntry(BaseModel):
+    user_id: str
     roll_number: str
     full_name: str
     branch: str
@@ -241,6 +242,28 @@ class BranchEntry(BaseModel):
     id: str
     code: str
     name: str
+
+
+class UpdateStudentRequest(BaseModel):
+    full_name: Optional[str] = None
+    branch_id: Optional[str] = None
+    admission_year: Optional[int] = None
+    current_year: Optional[int] = None
+    current_semester: Optional[int] = None
+    date_of_birth: Optional[date] = None
+    gender: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+
+
+class UpdateTeacherRequest(BaseModel):
+    full_name: Optional[str] = None
+    branch_id: Optional[str] = None
+    designation: Optional[str] = None
+    qualification: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
 
 
 def generate_temp_password(length: int = 12) -> str:
@@ -449,7 +472,7 @@ async def list_students(user: dict = Depends(require_role("ADMIN"))):
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
-            select s.roll_number, s.full_name, b.name as branch, s.current_semester
+            select s.user_id::text as user_id, s.roll_number, s.full_name, b.name as branch, s.current_semester
             from students s
             join branches b on b.id = s.branch_id
             order by s.roll_number
@@ -592,6 +615,108 @@ async def create_teacher(payload: CreateTeacherRequest, admin: dict = Depends(re
         temporary_password=temp_password,
         role="TEACHER",
     )
+
+
+# ---------------------------------------------------------------------------
+# Admin — update / delete
+# Updates only ever touch the profile tables (students/teachers), never
+# username or password — that's what /admin/students POST (create) and the
+# person's own /auth/change-password are for. Deletes go through `users`;
+# ON DELETE CASCADE on students.user_id / teachers.user_id (and further down
+# to enrollments, attendance, marks) means one delete cleans up the full
+# chain — no orphaned rows anywhere.
+# ---------------------------------------------------------------------------
+
+@app.patch("/admin/students/{user_id}", response_model=MessageResponse)
+async def update_student(
+    user_id: str, payload: UpdateStudentRequest, admin: dict = Depends(require_role("ADMIN"))
+):
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields to update")
+
+    set_clauses = [f"{field} = ${i+2}" for i, field in enumerate(updates.keys())]
+    values = list(updates.values())
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        try:
+            result = await conn.execute(
+                f"""
+                update students
+                set {", ".join(set_clauses)}, updated_at = now()
+                where user_id = $1
+                """,
+                user_id,
+                *values,
+            )
+        except asyncpg.ForeignKeyViolationError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="branch_id does not match any existing branch")
+
+    if result == "UPDATE 0":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
+
+    return MessageResponse(message="Student updated")
+
+
+@app.delete("/admin/students/{user_id}", response_model=MessageResponse)
+async def delete_student(user_id: str, admin: dict = Depends(require_role("ADMIN"))):
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        result = await conn.execute(
+            "delete from users where id = $1 and role = 'STUDENT'", user_id
+        )
+
+    if result == "DELETE 0":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
+
+    return MessageResponse(message="Student deleted")
+
+
+@app.patch("/admin/teachers/{user_id}", response_model=MessageResponse)
+async def update_teacher(
+    user_id: str, payload: UpdateTeacherRequest, admin: dict = Depends(require_role("ADMIN"))
+):
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields to update")
+
+    set_clauses = [f"{field} = ${i+2}" for i, field in enumerate(updates.keys())]
+    values = list(updates.values())
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        try:
+            result = await conn.execute(
+                f"""
+                update teachers
+                set {", ".join(set_clauses)}, updated_at = now()
+                where user_id = $1
+                """,
+                user_id,
+                *values,
+            )
+        except asyncpg.ForeignKeyViolationError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="branch_id does not match any existing branch")
+
+    if result == "UPDATE 0":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found")
+
+    return MessageResponse(message="Teacher updated")
+
+
+@app.delete("/admin/teachers/{user_id}", response_model=MessageResponse)
+async def delete_teacher(user_id: str, admin: dict = Depends(require_role("ADMIN"))):
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        result = await conn.execute(
+            "delete from users where id = $1 and role = 'TEACHER'", user_id
+        )
+
+    if result == "DELETE 0":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found")
+
+    return MessageResponse(message="Teacher deleted")
 
 
 # ---------------------------------------------------------------------------
